@@ -115,6 +115,7 @@ class WeaknessDamage(DamageCalculator):
 #  take_damage(weapon) -> True si détruit
 # ============================================================
 class Monster(ABC):
+    terrain = None                   # niveau 4 : grille de terre et de roche
     SIZE, COLOR, SPEED, HP, POINTS = 32, ROUGE, 2, 1, 10
     CONTACT_DAMAGE = 20
     DROP_MULT = 1.0
@@ -321,6 +322,184 @@ class Robot(Monster):
 
 
 # ============================================================
+#  Niveau 4 : monstres des catacombes (même contrat que les autres)
+# ============================================================
+class Ghoul(Monster):
+    """Goule : marche dans les galeries, tombe dans les trous, bute sur les murs."""
+    SPRITE = "ghoul"
+    SIZE, COLOR, SPEED, HP, POINTS = 34, (120, 140, 130), 1.3, 3, 35
+    CONTACT_DAMAGE = 15
+
+    def __init__(self, x, y):
+        super().__init__(x, y)
+        self.vy = 0.0
+
+    def update(self, target_rect):
+        dx = target_rect.centerx - self.rect.centerx
+        if abs(dx) > 2:
+            self.facing = 1 if dx > 0 else -1
+            moved = self.rect.move(round(self.fx + self.facing * self.speed) - self.rect.x, 0)
+            if self.terrain is None or not self.terrain.solid(moved):
+                self.fx += self.facing * self.speed
+                self.rect.x = round(self.fx)
+        if self.terrain is not None:                     # gravité
+            self.vy = min(self.vy + GRAVITY, MAX_FALL)
+            moved = self.rect.move(0, round(self.fy + self.vy) - self.rect.y)
+            if self.terrain.solid(moved):
+                self.vy = 0.0
+            else:
+                self.fy += self.vy
+                self.rect.y = round(self.fy)
+        return []
+
+
+class Spider(Monster):
+    """Araignée : attend au plafond, puis descend le long de son fil."""
+    SPRITE, ATTACK_TYPE = "spider", "ambush"
+    SIZE, COLOR, SPEED, HP, POINTS = 28, (70, 40, 80), 3.0, 2, 30
+    CONTACT_DAMAGE, DROP_REACH = 12, 130
+
+    def __init__(self, x, y):
+        super().__init__(x, y)
+        self.anchor = None                               # point d'accroche du fil
+
+    def update(self, target_rect):
+        if self.anchor is None:
+            self.anchor = self.rect.y
+        near = (abs(target_rect.centerx - self.rect.centerx) < 90
+                and target_rect.bottom > self.anchor)
+        goal = min(target_rect.y, self.anchor + self.DROP_REACH) if near else self.anchor
+        step = max(-self.speed / 2, min(self.speed, goal - self.fy))
+        moved = self.rect.move(0, round(self.fy + step) - self.rect.y)
+        if self.terrain is None or not self.terrain.solid(moved):
+            self.fy += step
+            self.rect.y = round(self.fy)
+        return []
+
+
+class Wraith(Monster):
+    """Spectre : lent, il traverse la terre et la roche."""
+    SPRITE, ATTACK_TYPE = "wraith", "flying"
+    SIZE, COLOR, SPEED, HP, POINTS, FLYING = 32, (170, 220, 230), 1.0, 3, 45, True
+    CONTACT_DAMAGE, DROP_MULT, SIGHT = 15, 1.5, 330
+
+    def update(self, target_rect):
+        if math.hypot(target_rect.centerx - self.rect.centerx,
+                      target_rect.centery - self.rect.centery) < self.SIGHT:
+            self._step_towards(target_rect, self.speed)
+        return []
+
+
+# ============================================================
+#  Niveau 4 : terrain creusable (grille de cases)
+# ============================================================
+TILE = 40
+AIR, EARTH, ROCK, CRYSTAL, GATE = 0, 1, 2, 3, 4
+DIGGABLE = (EARTH, CRYSTAL)
+SURFACE_ROWS = 14                    # nombre de rangées sous la surface
+
+
+class Terrain:
+    """Grille du sous-sol. La rangée 0 commence à la hauteur du sol (GROUND_Y).
+    Les rangées négatives (au-dessus du sol) sont vides, sauf les « barrières » :
+    des murailles qui montent jusqu'au ciel et obligent à passer par dessous."""
+
+    def __init__(self, length):
+        self.cols, self.rows = length // TILE, SURFACE_ROWS
+        self.cells = [[EARTH] * self.cols for _ in range(self.rows)]
+        for c in range(self.cols):
+            self.cells[self.rows - 1][c] = ROCK          # fond indestructible
+        self.barriers = {}                               # colonne -> ROCK ou GATE
+        self.bottom = GROUND_Y + self.rows * TILE
+
+    def fill(self, col0, col1, row0, row1, kind):
+        for r in range(row0, row1 + 1):
+            for c in range(col0, col1 + 1):
+                self.cells[r][c] = kind
+
+    def get(self, col, row):
+        if not 0 <= col < self.cols:
+            return ROCK
+        if row < 0:
+            return self.barriers.get(col, AIR)
+        return self.cells[row][col] if row < self.rows else ROCK
+
+    @staticmethod
+    def span(rect):
+        """Colonnes et rangées recouvertes par `rect`."""
+        return (range(rect.left // TILE, (rect.right - 1) // TILE + 1),
+                range((rect.top - GROUND_Y) // TILE, (rect.bottom - 1 - GROUND_Y) // TILE + 1))
+
+    def solid(self, rect):
+        cols, rows = self.span(rect)
+        return any(self.get(c, r) != AIR for r in rows for c in cols)
+
+    def solid_point(self, x, y):
+        return self.get(int(x) // TILE, (int(y) - GROUND_Y) // TILE) != AIR
+
+    def floor_under(self, rect, prev_bottom):
+        """Dessus de la case sur laquelle `rect` vient de se poser (sinon None)."""
+        if not self.solid(rect):
+            return None
+        top = GROUND_Y + ((rect.bottom - 1 - GROUND_Y) // TILE) * TILE
+        return top if prev_bottom <= top + 1 else None
+
+    def can_wall_jump(self, rect):
+        """Un mur sous la surface touche le joueur à gauche ou à droite."""
+        if rect.bottom <= GROUND_Y:
+            return False
+        return any(self.solid(rect.move(dx, 0)) for dx in (-8, 8))
+
+    def dig(self, rect):
+        """Casse les cases creusables sous `rect` ; renvoie la liste (col, row, type)."""
+        cols, rows = self.span(rect)
+        broken = []
+        for r in rows:
+            for c in cols:
+                if 0 <= r < self.rows and self.get(c, r) in DIGGABLE:
+                    broken.append((c, r, self.cells[r][c]))
+                    self.cells[r][c] = AIR
+        return broken
+
+    def open_gate(self):
+        for row in self.cells:
+            for c, kind in enumerate(row):
+                if kind == GATE:
+                    row[c] = EARTH             # sous la porte : de la terre, pas un trou
+        self.barriers = {c: k for c, k in self.barriers.items() if k != GATE}
+
+
+class Stalactite:
+    """Pic de pierre : tremble quand le joueur passe dessous, puis tombe."""
+    WARNING = 35
+
+    def __init__(self, x, y):
+        self.rect = pygame.Rect(x - 8, y, 16, 30)
+        self.timer, self.vy = 0, 0.0
+        self.state = "hanging"           # hanging -> shaking -> falling
+
+    def update(self, target):
+        if self.state == "hanging":
+            if (abs(target.centerx - self.rect.centerx) < 45
+                    and self.rect.y < target.y < self.rect.y + 220):
+                self.state = "shaking"
+        elif self.state == "shaking":
+            self.timer += 1
+            if self.timer >= self.WARNING:
+                self.state = "falling"
+        else:
+            self.vy = min(self.vy + 0.45, 11)
+            self.rect.y += int(self.vy)
+
+
+class Campfire:
+    """Feu de camp : point de sauvegarde à l'intérieur du niveau."""
+    def __init__(self, x, y):
+        self.rect = pygame.Rect(x - 20, y - 36, 40, 36)
+        self.lit = False
+
+
+# ============================================================
 #  Rewards : chacun sait s'appliquer au joueur
 # ============================================================
 class Reward(ABC):
@@ -417,6 +596,15 @@ class DuplicateReward(Reward):
         return f"Copies {self.value // FPS} s !"
 
 
+class MoonShardReward(Reward):
+    """Fragment de lune : il en faut 3 pour ouvrir la porte du niveau 4."""
+    SIZE, LABEL, COLOR = 28, "L", (190, 230, 255)
+
+    def apply(self, player):
+        player.shards += 1
+        return f"Fragment de lune {player.shards}/{self.value} !"
+
+
 # Variantes de rewards propres à chaque monde (même effet, autre aspect)
 class PotionReward(HealthReward):          # monde fantastique
     LABEL = "P"
@@ -506,6 +694,21 @@ class RobotFactory(MonsterFactory):
     def create_monster(self, x, y): return Robot(x, y)
 
 
+class GhoulFactory(MonsterFactory):
+    MONSTER_CLASS = Ghoul
+    def create_monster(self, x, y): return Ghoul(x, y)
+
+
+class SpiderFactory(MonsterFactory):
+    MONSTER_CLASS = Spider
+    def create_monster(self, x, y): return Spider(x, y)
+
+
+class WraithFactory(MonsterFactory):
+    MONSTER_CLASS = Wraith
+    def create_monster(self, x, y): return Wraith(x, y)
+
+
 # ============================================================
 #  PATTERN 2 - ABSTRACT FACTORY : les mondes
 #  Un monde = une famille compatible : décor, monstres, armes, rewards.
@@ -528,6 +731,10 @@ class WorldFactory(ABC):
         """Armes de départ du joueur dans ce monde."""
 
     # --- opérations communes ---
+    def create_builder(self):
+        """Builder adapté à ce monde."""
+        return ConcreteLevelBuilder()
+
     def monster_kinds(self):
         return list(self._monsters)
 
@@ -615,6 +822,25 @@ class SpaceWorldFactory(WorldFactory):
         return [BLASTER, PLASMA]
 
 
+RAYON = Weapon("Rayon lunaire", 2, 16, (200, 235, 255), speed=12)
+FUSEE = Weapon("Feux follets", 1, 28, (130, 255, 190), speed=9, pellets=3, spread=12)
+
+
+class UndergroundWorldFactory(WorldFactory):
+    """Catacombes : goules, araignées, spectres, terrain creusable."""
+    NAME, THEME, BONUS_WEAPON = "Monde souterrain", "abyss", FUSIL
+    HEALTH_REWARD, SCORE_REWARD = PotionReward, GemReward
+
+    def monster_factories(self):
+        return {"ghoul": GhoulFactory(), "spider": SpiderFactory(), "wraith": WraithFactory()}
+
+    def create_weapons(self):
+        return [RAYON, FUSEE]
+
+    def create_builder(self):
+        return CavernLevelBuilder()
+
+
 # ============================================================
 #  PATTERN 3 - BUILDER : construction d'un niveau étape par étape
 # ============================================================
@@ -624,6 +850,10 @@ class Level:
         self.name, self.world, self.theme = "", None, ""
         self.length, self.flag_x = 0, 0
         self.platforms, self.monsters, self.rewards = [], [], []
+        # éléments du niveau souterrain (vides pour les autres niveaux)
+        self.terrain = None
+        self.stalactites, self.campfires = [], []
+        self.shards_needed = 0
 
 
 class LevelBuilder(ABC):
@@ -650,6 +880,7 @@ class ConcreteLevelBuilder(LevelBuilder):
     def __init__(self):
         self.level = Level()
         self._taken = set()             # plateformes qui portent déjà un objet
+        self.heals = 1                  # nombre de soins posés dans le niveau
 
     def set_world(self, world, name):
         """Choisit le monde : donne le décor (background) et la famille d'objets."""
@@ -708,17 +939,131 @@ class ConcreteLevelBuilder(LevelBuilder):
             self.level.rewards.append(world.create_reward(kind, p.centerx, p.top - 22))
 
     def place_rewards(self):
-        """Une pièce sur chaque plateforme libre, un soin au milieu du niveau."""
+        """Des soins répartis dans le niveau, une pièce sur les autres plateformes."""
         plats, world = self.level.platforms[1:], self.level.world
-        middle = min(plats, key=lambda p: abs(p.centerx - self.level.length / 2))
+        free = [i for i in range(len(plats)) if i not in self._taken]
+        healing = set()
+        for n in range(self.heals):
+            target = self.level.length * (n + 1) / (self.heals + 1)
+            left = [i for i in free if i not in healing]
+            if left:
+                healing.add(min(left, key=lambda i: abs(plats[i].centerx - target)))
         for i, p in enumerate(plats):
             if i in self._taken:
                 continue
-            kind = "health" if p is middle else "score"
+            kind = "health" if i in healing else "score"
             self.level.rewards.append(world.create_reward(kind, p.centerx, p.top - 22))
 
     def get_result(self):
         return self.level
+
+
+class CavernLevelBuilder(ConcreteLevelBuilder):
+    """Builder du niveau 4 : mêmes étapes, mais le plan des galeries est dessiné
+    à la main pour que le niveau soit toujours traversable.
+    Repères en cases : colonne = x // 40, rangée 0 = juste sous la surface."""
+
+    CAMPFIRES = (5, 45, 88, 118)                   # colonnes des feux (en surface)
+    SHARDS = ((18, 5), (63, 10), (103, 5))         # (colonne, rangée)
+
+    @staticmethod
+    def _pos(col, row):
+        """Centre horizontal d'une case, et hauteur de son bord inférieur."""
+        return col * TILE + TILE // 2, GROUND_Y + (row + 1) * TILE
+
+    def build_platforms(self, rng):
+        self._rng = rng
+        t = self.level.terrain = Terrain(self.level.length)
+        # cristaux dans la terre (creusables, ils rapportent des points)
+        for r in range(1, t.rows - 2):
+            for c in range(t.cols):
+                if rng.random() < 0.045:
+                    t.cells[r][c] = CRYSTAL
+        for c in range(t.cols):                    # couche de roche irrégulière au fond
+            if rng.random() < 0.5:
+                t.cells[t.rows - 2][c] = ROCK
+
+        # --- 1re muraille : galerie peu profonde ---
+        for c in (30, 31, 32):
+            t.barriers[c] = ROCK
+        t.fill(30, 32, 0, 3, ROCK)
+        t.fill(22, 41, 4, 5, AIR)                  # la galerie
+        t.fill(15, 21, 4, 5, AIR)                  # niche du 1er fragment
+        t.fill(38, 39, 0, 3, AIR)                  # puits de sortie
+        t.fill(40, 41, 0, 2, AIR)                  # marche intermédiaire (rangée 3)
+        t.fill(40, 41, 3, 5, EARTH)
+
+        # --- 2e muraille : grande caverne profonde ---
+        for c in (68, 69, 70):
+            t.barriers[c] = ROCK
+        t.fill(68, 70, 0, 7, ROCK)
+        t.fill(56, 75, 8, 10, AIR)                 # la caverne
+        t.fill(60, 66, 5, 7, AIR)                  # salle haute
+        t.fill(73, 75, 5, 7, AIR)                  # départ de l'escalier
+        t.fill(76, 78, 0, 7, AIR)                  # marche 1 (rangée 8)
+        t.fill(79, 81, 0, 4, AIR)                  # marche 2 (rangée 5)
+        t.fill(82, 84, 0, 1, AIR)                  # marche 3 (rangée 2)
+
+        # --- crypte secrète sous le cimetière (il faut creuser) ---
+        t.fill(100, 106, 4, 5, AIR)
+        t.fill(98, 99, 7, 9, CRYSTAL)              # filon de cristaux
+
+        # --- grande porte avant la sortie ---
+        for c in (126, 127):
+            t.barriers[c] = GATE
+            t.fill(c, c, 0, t.rows - 2, GATE)
+
+        # le « sol » n'est plus une plateforme : seules les pierres tombales en l'air restent
+        self.level.platforms = [pygame.Rect(0, 10 ** 6, 1, 1)]
+        for col, height in ((10, 100), (50, 110), (93, 100), (111, 115), (115, 190)):
+            self.level.platforms.append(pygame.Rect(col * TILE, GROUND_Y - height, 110, 22))
+
+        for col in self.CAMPFIRES:
+            self.level.campfires.append(Campfire(col * TILE + TILE // 2, GROUND_Y))
+        for col, row in ((26, 4), (35, 4), (62, 5), (66, 8), (72, 8), (102, 4)):
+            self.level.stalactites.append(
+                Stalactite(col * TILE + TILE // 2, GROUND_Y + row * TILE))
+
+    def place_monsters(self, config, rng):
+        plan = (("ghoul", 14, -1), ("wraith", 21, -3), ("spider", 28, 4), ("ghoul", 36, 5),
+                ("ghoul", 49, -1), ("wraith", 54, -3), ("spider", 61, 5), ("ghoul", 59, 10),
+                ("spider", 71, 8), ("ghoul", 73, 10), ("ghoul", 92, -1), ("wraith", 97, -2),
+                ("spider", 104, 4), ("ghoul", 109, -1), ("wraith", 114, -3),
+                ("ghoul", 121, -1), ("ghoul", 124, -1))
+        for kind, col, row in plan:
+            monster = self.level.world.create_monster(
+                kind, col * TILE, config.hp_factor, config.speed_factor, rng)
+            x, bottom = self._pos(col, row)
+            monster.rect.centerx = x
+            if isinstance(monster, Spider):        # accrochée au plafond
+                monster.rect.top = GROUND_Y + row * TILE
+            else:
+                monster.rect.bottom = bottom
+            monster.fx, monster.fy = float(monster.rect.x), float(monster.rect.y)
+            monster.terrain = self.level.terrain
+            self.level.monsters.append(monster)
+
+    def _put(self, kind, col, row):
+        x, bottom = self._pos(col, row)
+        self.level.rewards.append(self.level.world.create_reward(kind, x, bottom - 18))
+
+    def place_weapons(self):
+        self._put("weapon", 24, 5)
+
+    def place_powerups(self):
+        self._put("invincible", 57, 10)
+        self._put("power", 101, 5)
+        self._put("duplicate", 119, -1)
+
+    def place_rewards(self):
+        for col, row in ((20, 5), (44, -1), (65, 10), (86, -1), (105, 5), (117, -1)):
+            self._put("health", col, row)
+        for col, row in ((16, 5), (34, 5), (58, 10), (67, 10), (80, 4), (100, 5)):
+            self._put("score", col, row)
+        needed = self.level.shards_needed = len(self.SHARDS)
+        for col, row in self.SHARDS:
+            x, bottom = self._pos(col, row)
+            self.level.rewards.append(placed_reward(MoonShardReward, x, bottom - 20, needed))
 
 
 class LevelDirector:
@@ -726,6 +1071,7 @@ class LevelDirector:
     def build(self, builder, config):
         rng = random.Random(config.seed)           # même niveau à chaque partie
         builder.set_world(config.world, config.name)
+        builder.heals = config.heals
         builder.set_size(config.length)
         builder.build_platforms(rng)
         builder.place_monsters(config, rng)
@@ -740,7 +1086,8 @@ class LevelDirector:
 # ============================================================
 class LevelConfig:
     def __init__(self, name, length, monster_count, monster_types, world, seed,
-                 hp_factor=1.0, speed_factor=1.0, reward_chance=0.3, spawn_every=0):
+                 hp_factor=1.0, speed_factor=1.0, reward_chance=0.3, spawn_every=0,
+                 damage_factor=DAMAGE_FACTOR, heals=1):
         unknown = [k for k, _ in monster_types if k not in world.monster_kinds()]
         if unknown:
             raise ValueError(f"{name} : monstres absents du monde {world.NAME} : {unknown}")
@@ -751,6 +1098,8 @@ class LevelConfig:
         self.hp_factor, self.speed_factor = hp_factor, speed_factor
         self.reward_chance = reward_chance
         self.spawn_every = spawn_every               # renfort : 1 monstre toutes les N secondes
+        self.damage_factor = damage_factor           # multiplie les dégâts reçus
+        self.heals = heals                           # soins posés dans le niveau
 
     @property
     def theme(self):                                   # le décor vient du monde
@@ -765,10 +1114,16 @@ LEVELS = [
                 [("zombie", 3), ("fast", 2), ("dragon", 2), ("shielded", 1)],
                 FantasyWorldFactory(), seed=2, hp_factor=1.6, speed_factor=1.25,
                 reward_chance=0.10, spawn_every=6),
-    LevelConfig("Au-delà des étoiles", 8000, 38,
-                [("robot", 3), ("flying", 2), ("immobile", 2), ("strong", 2)],
-                SpaceWorldFactory(), seed=3, hp_factor=1.7, speed_factor=1.3,
-                reward_chance=0.10, spawn_every=5),
+    # Niveau 3 : difficile mais gagnable
+    LevelConfig("Au-delà des étoiles", 7200, 26,
+                [("robot", 3), ("flying", 2), ("immobile", 1), ("strong", 2)],
+                SpaceWorldFactory(), seed=3, hp_factor=1.3, speed_factor=1.05,
+                reward_chance=0.20, spawn_every=11, damage_factor=1.1, heals=4),
+    # Niveau 4 : surface et sous-sol
+    LevelConfig("Les catacombes", 5600, 17,
+                [("ghoul", 3), ("spider", 2), ("wraith", 1)],
+                UndergroundWorldFactory(), seed=4, hp_factor=1.6, speed_factor=1.2,
+                reward_chance=0.22, spawn_every=12, damage_factor=1.4),
 ]
 
 
@@ -902,6 +1257,8 @@ class Player(PlayerComponent):
         self.effects = {}                     # "speed"/"shield" -> frames
         self.ability = BaseAbility()          # TP6 : chaîne de décorateurs
         self.squad = None                     # TP6 : groupe auquel il appartient
+        self.terrain = None                   # niveau 4 : murs et plafonds solides
+        self.shards = 0                       # niveau 4 : fragments de lune
 
     @property
     def weapon(self):
@@ -925,14 +1282,31 @@ class Player(PlayerComponent):
         if dx:
             self.facing = 1 if dx > 0 else -1
             self.walk_phase += 0.2
+        old_x = self.rect.x
         self.px += dx * self.speed + self.kb
         self.kb = 0.0 if abs(self.kb) < 0.3 else self.kb * 0.85
         self.px = max(0.0, min(self.px, world_width - self.rect.w))
+        if self.terrain is not None:           # mur : on s'arrête contre la case
+            moved = self.rect.copy()
+            moved.x = round(self.px)
+            if self.terrain.solid(moved):
+                if moved.x > old_x:
+                    moved.right = (moved.right - 1) // TILE * TILE
+                else:
+                    moved.left = (moved.left // TILE + 1) * TILE
+                if self.terrain.solid(moved):
+                    moved.x = old_x
+                self.px = float(moved.x)
+            self.rect.x = round(self.px)
 
         jumped = False
         if jump and self.on_ground and not self.jump_held:
             self.vy = JUMP_SPEED
             self.on_ground = False
+            jumped = True
+        elif (jump and not self.jump_held and self.terrain is not None
+              and self.terrain.can_wall_jump(self.rect)):
+            self.vy = JUMP_SPEED * 0.85        # saut mural : on ne reste jamais coincé
             jumped = True
         self.jump_held = jump
         if not jump and self.vy < -4:          # saut court si on relâche
@@ -943,6 +1317,10 @@ class Player(PlayerComponent):
         self.py += self.vy
         self.rect.topleft = (round(self.px), round(self.py))
         self.on_ground = False
+        if self.vy < 0 and self.terrain is not None and self.terrain.solid(self.rect):
+            _, rows = self.terrain.span(self.rect)         # plafond
+            self.rect.top = GROUND_Y + (rows.start + 1) * TILE
+            self.py, self.vy = float(self.rect.y), 0.0
         if self.vy >= 0:
             top = support(self.rect, prev_bottom)
             if top is not None:
@@ -1033,6 +1411,15 @@ class CloneUnit(Player):
         return True
 
     def update_physics(self, dx, jump, support, world_width):
+        terrain = self.leader.terrain
+        if terrain is not None:               # galeries : jamais à l'intérieur d'un mur
+            self.rect.topleft = (self.leader.rect.x + self.offset, self.leader.rect.y)
+            if terrain.solid(self.rect):
+                self.rect.x = self.leader.rect.x
+            self.px, self.py = float(self.rect.x), float(self.rect.y)
+            self.facing, self.moving = self.leader.facing, self.leader.moving
+            self.walk_phase, self.on_ground = self.leader.walk_phase, self.leader.on_ground
+            return False
         self.px = self.leader.px + self.offset          # reste en formation
         super().update_physics(0, jump, support, world_width)
         self.facing, self.moving = self.leader.facing, self.leader.moving
@@ -1231,7 +1618,7 @@ class GameModel:
     def load_level(self):
         """Construit le niveau avec le Builder, puis place le joueur."""
         cfg = self.config = self.levels[self.level_index]
-        level = self.level = self.director.build(ConcreteLevelBuilder(), cfg)
+        level = self.level = self.director.build(cfg.world.create_builder(), cfg)
         self.world = level.world
         self.length, self.flag_x = level.length, level.flag_x
         self.platforms = level.platforms
@@ -1240,6 +1627,13 @@ class GameModel:
         self.player = Player(100, GROUND_Y - Player.HEIGHT,
                              self.world.create_weapons(), self.checkpoint["score"])
         self.squad = Squad(self.player)             # TP6 : Composite (joueur + copies)
+        # niveau souterrain
+        self.terrain = self.player.terrain = level.terrain
+        self.stalactites, self.campfires = level.stalactites, level.campfires
+        self.shards_needed = level.shards_needed
+        self.respawn_point = None
+        self.dig_cooldown = 0
+        self.camera_y = 0.0
         self.bullets, self.enemy_bullets, self.messages = [], [], []
         self.sound_events = []
         self.kills = 0
@@ -1249,7 +1643,10 @@ class GameModel:
 
     @property
     def background_theme(self):
-        """Décor affiché : celui du thème choisi, sinon celui du monde (TP6)."""
+        """Décor affiché : celui du thème choisi, sinon celui du monde (TP6).
+        Les catacombes gardent toujours leur propre décor."""
+        if self.config.theme == "abyss":
+            return "abyss"
         return self.themes.background_look.name or self.config.theme
 
     def choose_theme(self, name):
@@ -1280,6 +1677,10 @@ class GameModel:
     # ---------- monde ----------
     def _support_y(self, rect, prev_bottom):
         """Hauteur de la plateforme sur laquelle `rect` atterrit (sinon None)."""
+        if self.terrain is not None:
+            top = self.terrain.floor_under(rect, prev_bottom)
+            if top is not None:
+                return top
         for p in self.platforms:
             if (rect.right > p.left + 4 and rect.left < p.right - 4
                     and prev_bottom <= p.top + 1 and rect.bottom >= p.top):
@@ -1289,7 +1690,8 @@ class GameModel:
     @property
     def view_rect(self):
         """Zone visible (un peu élargie) : les projectiles sortis disparaissent."""
-        return pygame.Rect(int(self.camera_x) - 80, -100, WIDTH + 160, HEIGHT + 200)
+        return pygame.Rect(int(self.camera_x) - 80, int(self.camera_y) - 100,
+                           WIDTH + 160, HEIGHT + 200)
 
     # ---------- commandes ----------
     def set_input(self, dx, jump):
@@ -1302,10 +1704,97 @@ class GameModel:
         """Monstre visible le plus proche (pour l'auto-visée)."""
         p, cam = origin or self.player.rect, self.camera_x
         visible = [m for m in self.monsters
-                   if cam - 40 < m.rect.centerx < cam + WIDTH + 40]
+                   if cam - 40 < m.rect.centerx < cam + WIDTH + 40
+                   and self._can_see(p.center, m.rect.center)]
         return min(visible, default=None,
                    key=lambda m: math.hypot(m.rect.centerx - p.centerx,
                                             m.rect.centery - p.centery))
+
+    def _can_see(self, a, b):
+        """Auto-visée : pas de tir à travers la terre."""
+        if self.terrain is None:
+            return True
+        steps = int(math.hypot(b[0] - a[0], b[1] - a[1]) // 16) + 1
+        return not any(self.terrain.solid_point(a[0] + (b[0] - a[0]) * i / steps,
+                                                a[1] + (b[1] - a[1]) * i / steps)
+                       for i in range(1, steps))
+
+    # ---------- niveau 4 : creuser, feux de camp ----------
+    def dig(self, direction):
+        """Creuse "down" (sous les pieds), "front" (devant) ou "up" (au-dessus)."""
+        p = self.player
+        if self.terrain is None or p.is_dead() or self.dig_cooldown > 0:
+            return False
+        r = p.rect
+        if direction == "down":
+            zone = pygame.Rect(r.x, r.bottom, r.w, 2)
+        elif direction == "up":
+            zone = pygame.Rect(r.x, r.y - 10, r.w, 10)
+        else:
+            zone = pygame.Rect(r.right if p.facing > 0 else r.left - 10, r.y, 10, r.h)
+        broken = self.terrain.dig(zone)
+        if not broken:
+            return False
+        self.dig_cooldown = 14
+        for col, row, kind in broken:
+            if kind == CRYSTAL:
+                p.score += 15
+                self._message("+15 cristal", col * TILE, GROUND_Y + row * TILE, CYAN)
+        self._sound("hit")
+        return True
+
+    @property
+    def can_respawn(self):
+        return self.respawn_point is not None
+
+    def respawn(self, heal=True):
+        """Retour au dernier feu de camp (la terre creusée et les fragments restent)."""
+        if not self.can_respawn:
+            return False
+        p = self.player
+        p.rect.midbottom = self.respawn_point
+        p.px, p.py = float(p.rect.x), float(p.rect.y)
+        p.vy = p.kb = 0.0
+        if heal:
+            p.health, p.invincible = float(p.MAX_HEALTH), 120
+        self.enemy_bullets.clear()
+        self.bullets.clear()
+        self.camera_x = max(0.0, min(p.rect.centerx - WIDTH * 0.4, self.length - WIDTH))
+        self.camera_y = 0.0
+        for monster in self.monsters[:]:           # pas de monstre posé sur le feu
+            if abs(monster.rect.centerx - p.rect.centerx) < 160 and monster.rect.bottom <= GROUND_Y:
+                self.monsters.remove(monster)
+        return True
+
+    def _update_cavern(self):
+        p = self.player
+        self.dig_cooldown = max(0, self.dig_cooldown - 1)
+        # la caméra descend avec le joueur
+        target = max(0.0, min(p.rect.centery - HEIGHT * 0.6, self.terrain.bottom - HEIGHT))
+        self.camera_y += (target - self.camera_y) * 0.15
+        for fire in self.campfires:
+            if not fire.lit and p.rect.colliderect(fire.rect):
+                fire.lit = True
+                self.respawn_point = fire.rect.midbottom
+                p.heal(p.MAX_HEALTH)
+                self._message("Feu allumé : sauvegarde", fire.rect.x - 40, fire.rect.y - 20,
+                              ORANGE, 90)
+                self._sound("pickup")
+        for s in self.stalactites[:]:
+            s.update(p.rect)
+            if s.state != "falling":
+                continue
+            if s.rect.colliderect(p.rect):
+                self._hurt_player(12, 0.0)
+                self.stalactites.remove(s)
+            elif self.terrain.solid_point(s.rect.centerx, s.rect.bottom):
+                self.stalactites.remove(s)
+        if self.shards_needed and p.shards >= self.shards_needed and self.terrain.barriers:
+            if GATE in self.terrain.barriers.values():
+                self.terrain.open_gate()
+                self._message("La grande porte s'ouvre !", p.rect.x - 60, p.rect.y - 40,
+                              JAUNE, 150)
+                self._sound("spawn")
 
     def fire(self, target=None):
         """Tire vers target (x, y monde), sinon vers le monstre proche ou tout droit."""
@@ -1346,10 +1835,18 @@ class GameModel:
         if kind is None:
             kinds, weights = zip(*self.config.monster_types)
             kind = random.choices(kinds, weights=weights)[0]
+        if self.terrain is not None:               # sous terre, seul un spectre peut surgir
+            kind = "wraith"
         x = min(self.player.rect.centerx + 520 + random.randint(-40, 80),
                 self.length - 200)
+        if self.terrain is not None:
+            x = min(self.player.rect.centerx + 280, self.length - 200)
         monster = self.world.create_monster(kind, x, self.config.hp_factor,
                                             self.config.speed_factor)
+        if self.terrain is not None:
+            monster.rect.bottom = self.player.rect.y - 20
+            monster.fy = float(monster.rect.y)
+            monster.terrain = self.terrain
         self.monsters.append(monster)
         self._message(f"{type(monster).__name__} !", monster.rect.centerx,
                       monster.rect.y - 10, ROUGE, 60)
@@ -1379,7 +1876,7 @@ class GameModel:
 
     def _hurt_player(self, damage, kb, vy=None):
         p = self.player
-        if p.hit(damage * DAMAGE_FACTOR):
+        if p.hit(damage * self.config.damage_factor):
             p.kb = kb
             if vy is not None:
                 p.vy, p.on_ground = vy, False
@@ -1424,8 +1921,10 @@ class GameModel:
         # Interaction : les monstres proches bougent / attaquent
         for monster in self.monsters:
             if abs(monster.rect.centerx - p.rect.centerx) <= ACTIVE_RANGE:
+                if self.terrain is not None and abs(monster.rect.centery - p.rect.centery) > 380:
+                    continue                               # trop haut / trop bas : il dort
                 self.enemy_bullets.extend(monster.update(p.rect))
-                if monster.rect.bottom > GROUND_Y:         # jamais sous le sol
+                if self.terrain is None and monster.rect.bottom > GROUND_Y:   # jamais sous le sol
                     monster.rect.bottom = GROUND_Y
                     monster.fy = float(monster.rect.y)
 
@@ -1459,7 +1958,8 @@ class GameModel:
 
         for bullet in self.bullets[:]:                    # balle -> monstre
             bullet.update()
-            if bullet.is_out(view):
+            if bullet.is_out(view) or (self.terrain is not None
+                                       and self.terrain.solid_point(bullet.x, bullet.y)):
                 self.bullets.remove(bullet)
                 continue
             for monster in self.monsters[:]:
@@ -1473,7 +1973,8 @@ class GameModel:
 
         for reward in self.rewards[:]:                    # rewards
             reward.timer -= 1
-            if reward.falls:                              # tombe jusqu'au sol
+            buried = self.terrain is not None and self.terrain.solid(reward.rect)
+            if reward.falls and not buried:               # tombe jusqu'au sol
                 prev = reward.rect.bottom
                 reward.vy = min(reward.vy + 0.5, 10)
                 reward.rect.y += int(reward.vy)
@@ -1486,6 +1987,9 @@ class GameModel:
                 self._message(reward.apply(p), *reward.rect.center, CYAN, 70)
                 self.rewards.remove(reward)
                 self._sound("pickup")
+
+        if self.terrain is not None:
+            self._update_cavern()
 
         for m in self.messages:                           # textes flottants
             m[2] -= 1
