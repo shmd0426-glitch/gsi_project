@@ -1,0 +1,14 @@
+{
+  "order": 1,
+  "comment": "Niveau 1 : monde classique (la chambre au coucher du soleil)",
+  "name": "Le coucher",
+  "world": "ClassicWorldFactory",
+  "length": 4800,
+  "seed": 1,
+  "monster_count": 20,
+  "monsters": {"normal": 1},
+  "hp_factor": 1.5,
+  "speed_factor": 1.2,
+  "reward_chance": 0.12,
+  "spawn_every": 8
+}

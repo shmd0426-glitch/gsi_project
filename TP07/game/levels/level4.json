@@ -1,0 +1,15 @@
+{
+  "order": 4,
+  "comment": "Niveau 4 : catacombes (le monde souterrain fournit son propre Builder)",
+  "name": "Les catacombes",
+  "world": "UndergroundWorldFactory",
+  "length": 5600,
+  "seed": 4,
+  "monster_count": 17,
+  "monsters": {"ghoul": 3, "spider": 2, "wraith": 1},
+  "hp_factor": 1.6,
+  "speed_factor": 1.2,
+  "reward_chance": 0.22,
+  "spawn_every": 12,
+  "damage_factor": 1.4
+}

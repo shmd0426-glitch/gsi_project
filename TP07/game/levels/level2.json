@@ -1,0 +1,14 @@
+{
+  "order": 2,
+  "comment": "Niveau 2 : monde fantastique",
+  "name": "Minuit",
+  "world": "FantasyWorldFactory",
+  "length": 6400,
+  "seed": 2,
+  "monster_count": 32,
+  "monsters": {"zombie": 3, "fast": 2, "dragon": 2, "shielded": 1},
+  "hp_factor": 1.6,
+  "speed_factor": 1.25,
+  "reward_chance": 0.10,
+  "spawn_every": 6
+}
