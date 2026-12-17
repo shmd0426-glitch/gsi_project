@@ -1,0 +1,13 @@
+{
+  "comment": "Niveau du tutoriel : aucun monstre au départ, ils sont créés par le scénario.",
+  "name": "Tutoriel",
+  "world": "ClassicWorldFactory",
+  "length": 3600,
+  "seed": 7,
+  "monster_count": 0,
+  "monsters": {"normal": 1},
+  "reward_chance": 0.0,
+  "spawn_every": 0,
+  "damage_factor": 0.3,
+  "heals": 0
+}

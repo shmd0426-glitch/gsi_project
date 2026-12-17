@@ -1,0 +1,36 @@
+{
+  "title": "Tutoriel de Lila",
+  "level": "tutorial_level.json",
+  "steps": [
+    {"type": "say", "text": ["Bienvenue dans le tutoriel !", "DÉMO : le jeu joue tout seul pour te montrer.", "À TOI : c'est à toi d'essayer.", "ENTRÉE : passer à l'étape suivante."]},
+
+    {"type": "demo", "text": ["DÉMO - Avancer et reculer", "Q / D ou flèches gauche / droite"],
+     "script": [{"dx": 1, "frames": 90}, {"dx": -1, "frames": 50}, {"frames": 20}]},
+    {"type": "wait", "until": "moved", "text": ["À TOI - Avance !", "Appuie sur D ou sur la flèche droite"]},
+
+    {"type": "demo", "text": ["DÉMO - Sauter", "Z, W ou flèche haut (reste appuyé = saut plus haut)"],
+     "script": [{"dx": 1, "frames": 30}, {"dx": 1, "jump": true, "frames": 18}, {"dx": 1, "frames": 50}, {"frames": 20}]},
+    {"type": "wait", "until": "jumped", "text": ["À TOI - Saute !", "Appuie sur Z, W ou la flèche haut"]},
+
+    {"type": "do", "monster": {"class": "NormalMonster", "dx": 420}},
+    {"type": "demo", "text": ["DÉMO - Tirer sur un cauchemar", "ESPACE (visée automatique) ou clic de souris"],
+     "script": [{"frames": 100}, {"fire": true, "frames": 50}, {"frames": 20}]},
+    {"type": "do", "monster": {"class": "NormalMonster", "dx": 420}},
+    {"type": "wait", "until": "killed", "text": ["À TOI - Vaincs ce cauchemar !", "ESPACE pour tirer, ou saute sur sa tête pour l'écraser"]},
+
+    {"type": "do", "reward": {"class": "ScoreReward", "dx": 260, "value": 50}},
+    {"type": "wait", "until": "picked", "text": ["À TOI - Ramasse la récompense", "Avance vers la pièce « $ » : elle donne des points"]},
+
+    {"type": "do", "reward": {"class": "InvincibleReward", "dx": 260, "value": "INVINCIBLE_FRAMES"}},
+    {"type": "wait", "until": "picked", "text": ["Pouvoirs temporaires (Decorator)", "« I » invincible, « H » vitesse, « F » attaque : ils s'empilent !"]},
+
+    {"type": "do", "reward": {"class": "DuplicateReward", "dx": 260, "value": "COPY_FRAMES"}},
+    {"type": "wait", "until": "picked", "text": ["Copies de Lila (Composite)", "Ramasse « D » : tes copies sautent et tirent avec toi"]},
+    {"type": "do", "monster": {"class": "FastMonster", "dx": 450}},
+    {"type": "wait", "until": "killed", "text": ["À TOI - Tire avec tes copies !", "Un seul appui sur ESPACE fait tirer tout le groupe"]},
+
+    {"type": "wait", "until": "weapon", "text": ["À TOI - Change d'arme", "Touche 2 : Laser (touches 1 à 9 selon tes armes)"]},
+
+    {"type": "say", "text": ["Tu sais tout !", "P / Échap : pause   |   N : appeler un monstre", "Atteins le drapeau de chaque niveau avant le lever du jour.", "Bonne chance, Lila !"]}
+  ]
+}
