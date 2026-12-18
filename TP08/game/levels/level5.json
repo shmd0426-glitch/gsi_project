@@ -1,0 +1,63 @@
+{
+  "order": 5,
+  "comment": "NOUVEAU NIVEAU TP7 : ajouté uniquement avec ce fichier, aucune ligne de code modifiée. Les classes sont écrites par leur nom (Dragon, HealthReward...) et créées par réflexion.",
+  "name": "Les profondeurs",
+  "world": "UndergroundWorldFactory",
+  "length": 7200,
+  "seed": 5,
+  "monster_count": 28,
+  "monsters": {
+    "ghoul": 3,
+    "spider": 3,
+    "wraith": 2
+  },
+  "hp_factor": 1.8,
+  "speed_factor": 1.3,
+  "reward_chance": 0.18,
+  "spawn_every": 8,
+  "damage_factor": 1.5,
+  "heals": 3,
+  "extra_monsters": [
+    {
+      "class": "Zombie",
+      "x": 1800
+    },
+    {
+      "class": "Robot",
+      "x": 3000
+    },
+    {
+      "class": "Dragon",
+      "x": 4200
+    },
+    {
+      "class": "Zombie",
+      "x": 5200
+    },
+    {
+      "class": "Robot",
+      "x": 5900
+    },
+    {
+      "class": "Dragon",
+      "x": 6700
+    }
+  ],
+  "extra_rewards": [
+    {
+      "class": "WeaponReward",
+      "x": 2600,
+      "value": "BLASTER"
+    },
+    {
+      "class": "HealthReward",
+      "x": 3800,
+      "value": 40
+    },
+    {
+      "class": "HealthReward",
+      "x": 6200,
+      "value": 40
+    }
+  ]
+}

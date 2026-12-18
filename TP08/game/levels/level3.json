@@ -1,0 +1,16 @@
+{
+  "order": 3,
+  "comment": "Niveau 3 : monde spatial (difficile mais gagnable)",
+  "name": "Au-delà des étoiles",
+  "world": "SpaceWorldFactory",
+  "length": 7200,
+  "seed": 3,
+  "monster_count": 26,
+  "monsters": {"robot": 3, "flying": 2, "immobile": 1, "strong": 2},
+  "hp_factor": 1.3,
+  "speed_factor": 1.05,
+  "reward_chance": 0.20,
+  "spawn_every": 11,
+  "damage_factor": 1.1,
+  "heals": 4
+}
