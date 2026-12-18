@@ -1,0 +1,42 @@
+{
+  "session": {
+    "bullets": 89,
+    "hits": 33,
+    "kills": 18,
+    "rewards": 3,
+    "damage": 60.0,
+    "stomps": 2,
+    "frames": 700,
+    "seconds": 11.7,
+    "accuracy_percent": 37.1,
+    "best_combo": 13,
+    "kills_by_type": {
+      "NormalMonster": 18
+    },
+    "rewards_by_type": {
+      "ScoreReward": 1,
+      "WeaponReward": 1,
+      "SpeedReward": 1
+    }
+  },
+  "last_game": {
+    "bullets": 89,
+    "hits": 33,
+    "kills": 18,
+    "rewards": 3,
+    "damage": 60.0,
+    "stomps": 2,
+    "frames": 700,
+    "seconds": 11.7,
+    "accuracy_percent": 37.1,
+    "best_combo": 13,
+    "kills_by_type": {
+      "NormalMonster": 18
+    },
+    "rewards_by_type": {
+      "ScoreReward": 1,
+      "WeaponReward": 1,
+      "SpeedReward": 1
+    }
+  }
+}
