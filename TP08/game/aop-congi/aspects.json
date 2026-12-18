@@ -1,0 +1,9 @@
+{
+  "comment": "TP8 : les aspects tissés autour du jeu. Ajouter un aspect = écrire sa classe dans aspects.py puis l'ajouter ici ; \"enabled\": false le coupe.",
+  "aspects": [
+    {"class": "LoggingAspect",    "file": "logs/game.log", "console": true},
+    {"class": "ProfilingAspect",  "report_file": "logs/profile.txt", "slow_ms": 20},
+    {"class": "MonitoringAspect", "stats_file": "logs/stats.json", "combo_seconds": 3},
+    {"class": "HudAspect",        "visible": false}
+  ]
+}
